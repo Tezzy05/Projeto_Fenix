@@ -6,7 +6,7 @@ rem  iniciar_servidor.bat          -> so neste computador (localhost)
 rem  iniciar_servidor.bat lan      -> tambem acessivel por celulares na mesma rede
 rem  iniciar_servidor.bat reset    -> apaga os dados da demo e recomeca do zero
 rem
-rem  Senha de todos os usuarios de demonstracao: fenix123
+rem  Login por e-mail; os usuarios de demonstracao e a senha sao repassados a parte.
 rem ============================================================
 setlocal
 cd /d "%~dp0"
@@ -69,7 +69,7 @@ if /i "%FENIX_HOST%"=="0.0.0.0" (
   for /f "tokens=2 delims=:" %%a in ('ipconfig ^| findstr /c:"IPv4"') do for /f "tokens=*" %%b in ("%%a") do echo     http://%%b:%FENIX_PORT%
   echo   ^(GPS e instalacao como app so funcionam em HTTPS; sem isso a foto sai com "GPS indisponivel"^)
 )
-echo   Login demo: escolha o usuario  /  senha: fenix123
+echo   Login: e-mail e senha dos usuarios de demonstracao
 echo   Para encerrar: Ctrl+C
 echo  ------------------------------------------------------------
 echo.

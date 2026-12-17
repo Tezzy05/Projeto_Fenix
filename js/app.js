@@ -60,9 +60,9 @@ window.addEventListener('fenix:unauth', () => { if (me) { me = null; cache.clear
 setInterval(() => { if (!document.hidden) pingServer(); }, 8000);
 
 /* ---------------- Login ---------------- */
-// Usuário e senha, como em produção. Em modo demo, o "Acesso de demonstração" (recolhido sob o botão Entrar) mostra um
-// botão por perfil, sem nomes, que entra como o primeiro usuário ativo daquele perfil. Ele só aparece quando o servidor
-// informa demo (FENIX_DEMO=1 ou js/demo.js); para retirá-lo de vez, apague o bloco `opts.demo` abaixo.
+// E-mail e senha, como em produção. Em modo demo, o "Acesso de demonstração" (recolhido sob o botão Entrar) mostra um
+// botão por perfil que preenche o e-mail do primeiro usuário ativo daquele perfil; a senha é sempre digitada. Ele só
+// aparece quando o servidor informa demo (FENIX_DEMO=1 ou js/demo.js); para retirá-lo de vez, apague o bloco `opts.demo` abaixo.
 const DEMO_PERFIS = {
   tecnico: ['Operacional', 'Prepara máquinas na base, instala e preenche o ROI em campo.'],
   gestao: ['Gestão', 'Valida os LEIs e designa técnicos para as máquinas disponíveis.'],
@@ -85,7 +85,7 @@ async function login() {
       <p class="lead tag">Instalação registrada, do campo ao laudo.</p>
       <p class="lead sm">ROI offline-first para o técnico, validação da Supervisão e LEI pronto para o cliente.</p>
       <form id="lf">
-        <label class="fld"><span>Usuário</span><input id="who" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+        <label class="fld"><span>E-mail</span><input id="who" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="nome@empresa.com" required></label>
         <label class="fld"><span>Senha</span><span class="pw"><input id="pw" type="password" name="senha" autocomplete="current-password" required><button type="button" class="icon-btn" id="eye" aria-label="Mostrar senha">${svgi('eye', 18)}</button></span></label>
         <p class="form-err" id="lerr" role="alert"></p>
         <button class="btn lime big" type="submit">Entrar ${svgi('next', 20)}</button></form>
@@ -118,7 +118,7 @@ async function login() {
       mo($('.leaf'), { x: [0, -8, 8, -5, 5, 0] }, { duration: 0.4 });
     }
   };
-  $('#lf').onsubmit = e => { e.preventDefault(); enter($('#who').value.trim(), $('#pw').value, $('button[type=submit]', e.target)); };
+  $('#lf').onsubmit = e => { e.preventDefault(); enter($('#who').value.trim().toLowerCase(), $('#pw').value, $('button[type=submit]', e.target)); };
   $('#eye').onclick = e => {
     const pw = $('#pw'), show = pw.type === 'password';
     pw.type = show ? 'text' : 'password';
@@ -132,7 +132,13 @@ async function login() {
       ql.hidden = !open;
       if (open) mo(ql, { opacity: [0, 1], y: [-6, 0] }, { duration: 0.25 });
     };
-    $('#ql').onclick = e => { const b = e.target.closest('.quick-u'); if (b) enter(b.dataset.id, opts.senha, b); };
+    // a senha não fica no app: o atalho só preenche o e-mail do perfil e leva ao campo de senha
+    $('#ql').onclick = e => {
+      const b = e.target.closest('.quick-u'); if (!b) return;
+      $('#who').value = b.dataset.id; $('#lerr').textContent = '';
+      $$('.quick-u', app).forEach(x => x.classList.toggle('on', x === b));
+      $('#pw').focus(); mo($('#pw').closest('.fld'), { scale: [0.98, 1] }, { duration: 0.25 });
+    };
     if (opts.local) $('#reset').onclick = async () => { await api.post('/api/demo/reset'); await db.clear(); toast('Dados de exemplo restaurados'); };
   }
   return stop;

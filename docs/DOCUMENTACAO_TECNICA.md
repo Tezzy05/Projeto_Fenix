@@ -145,8 +145,8 @@ Na primeira execução são criados `backend/instance/fenix.db`, `storage/` e `s
 | Comando | Efeito |
 |---|---|
 | `python backend/app.py --host H --port P` | Sobe o servidor |
-| `python backend/app.py --create-user ID "Nome" PERFIL [--ufs SP,RJ]` | Cria usuário e pede a senha (mín. 8 caracteres). `--ufs` define os estados do técnico |
-| `python backend/app.py --passwd ID` | Redefine a senha |
+| `python backend/app.py --create-user EMAIL "Nome" PERFIL [--ufs SP,RJ]` | Cria usuário (login = e-mail, gravado em minúsculas) e pede a senha (mín. 8 caracteres). `--ufs` define os estados do técnico |
+| `python backend/app.py --passwd EMAIL` | Redefine a senha |
 
 ## 5. Configuração
 
@@ -226,7 +226,7 @@ erDiagram
 
 | Tabela | Colunas principais | Observações |
 |---|---|---|
-| `usuarios` | `id`, `nome`, `perfil`, `senha_hash`, `ativo`, `ufs` | `ufs` = estados do técnico separados por vírgula; vazio = qualquer estado |
+| `usuarios` | `id` (e-mail), `nome`, `perfil`, `senha_hash`, `ativo`, `ufs` | `ufs` = estados do técnico separados por vírgula; vazio = qualquer estado |
 | `instalacoes` | `codigo` (`ROI-AAAA-NNNN`), `client_uuid`, `tecnico_id/nome`, `cliente`, `ambiente`, `endereco`, `localizacao`, `uf`, `iniciado_em`, `encerrado_em`, `sincronizado_em`, `serie`, `pin`, `apk`, `modem_*`, `chip_*`, `avaria`, `obs`, `aceite_nome/doc/assinatura`, `drive_pasta`, `drive_status`, `grupo`, `maquina_i`, `maquina_n` | Um ROI por máquina. `client_uuid` (único) garante que o reenvio não duplica. `grupo` liga as máquinas da mesma visita |
 | `checklist` | `instalacao_id`, `item`, `ok`, `obs` | 8 itens do ROI (seção 10) |
 | `fotos` | `instalacao_id`, `slot`, `arquivo_orig`, `arquivo_marca`, `ts`, `lat`, `lng`, `drive_file_id`, `origem` | Slots `f1`–`f6` e `fx`, `fx2`–`fx5`; `origem` = `camera` ou `galeria` |
@@ -248,8 +248,8 @@ Todas as rotas respondem JSON; erros vêm como `{"error": "mensagem"}` com o sta
 | Método e rota | Perfis | Entrada → saída |
 |---|---|---|
 | `GET /api/health` | público | `{ok, ts, demo, drive}` |
-| `GET /api/login-options` | público | Com `FENIX_DEMO=1`: `{demo, senha, users[]}`; sem: `{demo:false, users:[]}` |
-| `POST /api/login` | público | `{id, senha}` → `{id, nome, perfil, ufs[]}`; 401 inválido; 429 após 5 erros em 5 min |
+| `GET /api/login-options` | público | Com `FENIX_DEMO=1`: `{demo, users[]}` (sem senha); sem: `{demo:false, users:[]}` |
+| `POST /api/login` | público | `{id: <e-mail>, senha}` → `{id, nome, perfil, ufs[]}`; o e-mail é comparado sem diferenciar maiúsculas; 401 inválido; 429 após 5 erros em 5 min |
 | `POST /api/logout` | público | `{ok:true}` |
 | `GET /api/me` | logado | `{id, nome, perfil, ufs[]}` |
 
@@ -359,7 +359,7 @@ O app cria um ROI por máquina. Todos levam o mesmo `grupo` e `maquina = {i, n}`
 ## 11. Front-end
 
 - **Roteador** (`js/app.js`): por hash (`#/rota/argumento`). `loadMe()` usa `/api/me` e, sem rede, a sessão em cache (`localStorage['fenix.me']`) para o técnico continuar offline.
-- **Login:** usuário e senha. Com `demo` em `/api/login-options`, aparece o campo recolhido "Acesso de demonstração", com um botão por perfil (o primeiro usuário ativo de cada um). Para retirá-lo, apague o bloco `opts.demo` em `login()`.
+- **Login:** e-mail e senha. Com `demo` em `/api/login-options`, aparece o campo recolhido "Acesso de demonstração", com um botão por perfil (o primeiro usuário ativo de cada um). Para retirá-lo, apague o bloco `opts.demo` em `login()`.
 - **Técnico** (`js/tecnico.js`): rascunho = visita `{local, maquinas[], stage, mi, ms}`. Etapas: `cliente` → por máquina (`Galpão e chegada`, `Local`, `Equipamento`, `Checklist`, `Fotos`, `Aceite`) → `resumo`. Rascunhos do formato antigo são convertidos por `upgrade()`.
 - **Máquinas** (`js/maquinas.js`): para o técnico, a lista, o checklist de preparação (`#/maquinas/preparar[:serie|:rascunho]`) e "Iniciar instalação" (`draftFromMachine` + `sessionStorage['fenix.abrirRascunho']`). Para os demais, a visão nacional, a designação, o detalhe (`#/maquinas/<serie>`) e o Excel.
 - **Painel** (`js/painel.js`): cards-filtro, fila de laudos, editor do LEI, visualizador em tela cheia, seletor de fotos, Projetos e usuários. `writeXlsx()` é a função comum dos relatórios.
@@ -403,7 +403,7 @@ Os filtros de data, cliente, estado e técnico vão para a aba "Filtros" de cada
 - **`js/demo.js`** atende as mesmas rotas com as mesmas regras do Flask e responde objetos `Response`. Estado e arquivos ficam no IndexedDB `fenix-demo`; a sessão, em `localStorage['fenix.demo.uid']`.
 - **Seed:** usuários, 9 laudos (SP, RJ, MG, PE, BA, MA, incluindo uma visita com 2 máquinas) e 8 máquinas, com as fotos de `img/demo/`. `SEED_VERSION` força o recomeço quando o formato muda.
 - **"Restaurar dados de exemplo"** (`POST /api/demo/reset`): apaga o que foi testado naquele navegador.
-- **Usuários:** senha `fenix123` para todos. Técnicos: `tec1` André (SP, RJ), `car` Carlos (SP, MG), `mar` Marcos (MG), `joa` Joana (PE, BA), `raf` Rafael (BA, MA). Gestão: `pat`, `her`, `rod`. Projetos: `tha`, `ana`. ADM: `and`, `cur`, `duf`. Consulta: `bia`.
+- **Usuários:** cinco, um por perfil, identificados pelo e-mail e sem nomes de pessoas (exibidos como "Técnico 1", "Gestão 1" etc.); o técnico atua nos 6 estados do seed. A senha não está no repositório: `seed.py` guarda o hash pbkdf2 e `demo.js`, o SHA-256 de `'fenix-demo|' + senha` (com implementação própria quando `crypto.subtle` não está disponível). Os usuários das versões anteriores ficam inativos nos bancos que já os têm (`LEGADO` em `seed.py`). Os e-mails e a senha são repassados à parte.
 - **CMS de exemplo:** `RM-2026-0147`, `0152`, `0160` e `0163`.
 
 ## 16. Segurança
@@ -414,7 +414,7 @@ Os filtros de data, cliente, estado e técnico vão para a aba "Filtros" de cada
 - **Arquivos:** o tipo é conferido pelo conteúdo (`sniff_ext`: JPEG, PNG, WebP, HEIC), não pelo nome. Caminhos são confinados à pasta de armazenamento. O front estático é servido por lista branca.
 - **Escopo dos dados:** reforçado no servidor (seção 6). A Consulta recebe uma versão reduzida (`consulta_json`), sem checklist, LEI, equipamento técnico nem assinatura.
 - **Fora do Git** (`.gitignore`): `backend/instance/` (banco, fotos, `secret.key`), `__pycache__/` e `.venv/`.
-- **Demonstração:** o login é simulado (senha conhecida) e os dados ficam no navegador. Não use com dados reais.
+- **Demonstração:** o login roda no navegador e os dados ficam nele. Não use com dados reais.
 
 ## 17. Implantação em produção
 
