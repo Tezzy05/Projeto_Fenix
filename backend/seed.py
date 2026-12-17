@@ -3,29 +3,46 @@ import json
 import time
 from pathlib import Path
 
-from werkzeug.security import generate_password_hash
-
 import rules
 from services import log_event, now_ms
 
-DEMO_PASSWORD = "fenix123"
-# (id, nome, perfil, UFs de atuação — só técnicos têm estado)
+# Login = e-mail. A senha não fica no código: só o hash (pbkdf2), o mesmo para os cinco usuários de demonstração.
+DEMO_PASSWORD_HASH = "pbkdf2:sha256:600000$rZGB4Fr45l4LqFJ7$780599acca7615c55c1de74acbe8098f35c6f66823107d3ba0c4ef50a008bdeb"
+TEC, GES, PRJ, CON, ADM = ("tecnico1@ambipardemo.com", "gestao1@ambipardemo.com", "projetos1@ambipardemo.com",
+                           "consulta1@ambipardemo.com", "adm1@ambipardemo.com")
+# (e-mail, nome exibido, perfil, UFs de atuação — só o técnico tem estado)
 USERS = [
-    ("tec1", "André", "tecnico", "SP,RJ"), ("pat", "Patrícia", "gestao", ""), ("her", "Herval", "gestao", ""), ("rod", "Rodrigo", "gestao", ""),
-    ("tha", "Thais", "projetos", ""), ("ana", "Ana", "projetos", ""), ("and", "Anderson", "adm", ""), ("cur", "Cury", "adm", ""),
-    ("duf", "Duarte", "adm", ""), ("bia", "Bianca", "consulta", ""), ("car", "Carlos (Téc.)", "tecnico", "SP,MG"),
-    ("mar", "Marcos (Téc.)", "tecnico", "MG"), ("joa", "Joana (Téc.)", "tecnico", "PE,BA"), ("raf", "Rafael (Téc.)", "tecnico", "BA,MA"),
+    (TEC, "Técnico 1", "tecnico", "SP,RJ,MG,PE,BA,MA"), (GES, "Gestão 1", "gestao", ""), (PRJ, "Projetos 1", "projetos", ""),
+    (CON, "Consulta 1", "consulta", ""), (ADM, "ADM 1", "adm", ""),
 ]
+# Usuários de demonstração das versões anteriores: ficam inativos (não entram mais) nos bancos que já os têm
+LEGADO = ("tec1", "pat", "her", "rod", "tha", "ana", "and", "cur", "duf", "bia", "car", "mar", "joa", "raf")
 # Fotos ilustrativas (img/demo/<slot>.jpg limpa e <slot>_marca.jpg com a faixa de marca d'água)
 DEMO_IMG = Path(__file__).resolve().parent.parent / "img" / "demo"
 
 
-def seed_users(db, password=DEMO_PASSWORD):
-    """Cria os usuários de demonstração; nos já existentes atualiza nome e UFs e mantém a senha."""
-    h = generate_password_hash(password)
+def seed_users(db):
+    """Cria os usuários de demonstração; nos já existentes atualiza nome e UFs e mantém a senha. Desativa os antigos."""
     for uid, nome, perfil, ufs in USERS:
         db.execute("INSERT INTO usuarios(id,nome,perfil,senha_hash,ufs) VALUES(?,?,?,?,?) "
-                   "ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, ufs=excluded.ufs", (uid, nome, perfil, h, ufs))
+                   "ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, ufs=excluded.ufs", (uid, nome, perfil, DEMO_PASSWORD_HASH, ufs))
+    # Bancos das versões anteriores: os registros dos usuários antigos passam para o novo usuário do mesmo perfil
+    # e os antigos ficam inativos e sem nome (nenhum nome de pessoa na demonstração).
+    novo = {perfil: (uid, nome) for uid, nome, perfil, _ in USERS}
+    q = ",".join("?" * len(LEGADO))
+    for perfil, (uid, nome) in novo.items():
+        antigos = [r["id"] for r in db.execute(f"SELECT id FROM usuarios WHERE id IN ({q}) AND perfil=?", (*LEGADO, perfil))]
+        if not antigos:
+            continue
+        a = ",".join("?" * len(antigos))
+        nomes = [r["nome"] for r in db.execute(f"SELECT nome FROM usuarios WHERE id IN ({a})", antigos)]
+        b = ",".join("?" * len(nomes))
+        db.execute(f"UPDATE instalacoes SET tecnico_id=?, tecnico_nome=? WHERE tecnico_id IN ({a})", (uid, nome, *antigos))
+        db.execute(f"UPDATE preparacoes SET tecnico_id=?, tecnico_nome=? WHERE tecnico_id IN ({a})", (uid, nome, *antigos))
+        db.execute(f"UPDATE laudos SET validado_por_id=?, validado_por=? WHERE validado_por_id IN ({a})", (uid, nome, *antigos))
+        db.execute(f"UPDATE maquinas SET designado_id=?, designado_nome=? WHERE designado_id IN ({a})", (uid, nome, *antigos))
+        db.execute(f"UPDATE maquinas SET designado_por=? WHERE designado_por IN ({b})", (nome, *nomes))
+    db.execute(f"UPDATE usuarios SET ativo=0, nome='Usuário inativo' WHERE id IN ({q})", LEGADO)
     db.commit()
 
 
@@ -69,22 +86,22 @@ def seed_installations(db, storage):
                        (rules.DISPONIVEL, who_id, names[who_id], int(now - hrs * H), f"FNX-{n:04d}-A9F2-C7D1-B3E4", iid))
         log_event(db, iid, tec_id, "ROI_SINCRONIZADO", "seed")
 
-    add(131, "mar", "Drogaria Central", "Matriz", "Av. Afonso Pena, 1500 — Belo Horizonte/MG", "MG", "Entrada principal", 52, validado=("her", 48))
-    add(135, "car", "Supermercado Bom Preço", "Loja 12 · Hall", "Rua das Acácias, 250 — Osasco/SP", "SP", "Ao lado da saída", 30, validado=("pat", 26))
-    add(138, "car", "IMMU", "Sede · Recepção", "Av. Paulista, 1000 — Bela Vista, São Paulo/SP", "SP", "Próximo aos caixas", 3)
-    add(139, "car", "IMMU", "Terminal 1", "Terminal Rodoviário Tietê, Plataforma 3 — São Paulo/SP", "SP", "Entrada principal", 6,
+    add(131, TEC, "Drogaria Central", "Matriz", "Av. Afonso Pena, 1500 — Belo Horizonte/MG", "MG", "Entrada principal", 52, validado=(GES, 48))
+    add(135, TEC, "Supermercado Bom Preço", "Loja 12 · Hall", "Rua das Acácias, 250 — Osasco/SP", "SP", "Ao lado da saída", 30, validado=(GES, 26))
+    add(138, TEC, "IMMU", "Sede · Recepção", "Av. Paulista, 1000 — Bela Vista, São Paulo/SP", "SP", "Próximo aos caixas", 3)
+    add(139, TEC, "IMMU", "Terminal 1", "Terminal Rodoviário Tietê, Plataforma 3 — São Paulo/SP", "SP", "Entrada principal", 6,
         over_cl={"estrut": {"ok": False, "obs": "Amassado na lateral direita, próximo à base."},
                  "adesiv": {"ok": False, "obs": "Descolamento parcial da adesivação (frete)."}},
         avaria=True, obs="Necessária readesivação parcial.")
     # visita com 2 máquinas no mesmo cliente: um ROI/LEI por máquina, ligados pelo grupo
-    add(140, "tec1", "Shopping Barra Sul", "Piso L1 · Praça de alimentação", "Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ", "RJ",
-        "Ao lado dos sanitários", 20, validado=("pat", 12), grupo=("seed-visita-1", 1, 2))
-    add(144, "tec1", "Shopping Barra Sul", "Estacionamento G1", "Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ", "RJ",
+    add(140, TEC, "Shopping Barra Sul", "Piso L1 · Praça de alimentação", "Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ", "RJ",
+        "Ao lado dos sanitários", 20, validado=(GES, 12), grupo=("seed-visita-1", 1, 2))
+    add(144, TEC, "Shopping Barra Sul", "Estacionamento G1", "Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ", "RJ",
         "Junto aos elevadores", 20, grupo=("seed-visita-1", 2, 2))
-    add(141, "joa", "Atacadão Recife", "Loja Imbiribeira", "Av. Mascarenhas de Morais, 5000 — Recife/PE", "PE", "Saída dos caixas", 9,
+    add(141, TEC, "Atacadão Recife", "Loja Imbiribeira", "Av. Mascarenhas de Morais, 5000 — Recife/PE", "PE", "Saída dos caixas", 9,
         over_cl={"conect": {"ok": False, "obs": "Sinal 4G fraco no ponto; instalada antena externa provisória."}})
-    add(142, "raf", "Hiper Ideal", "Unidade Pituba", "Av. Tancredo Neves, 1189 — Salvador/BA", "BA", "Hall de entrada", 40, validado=("rod", 36))
-    add(143, "raf", "Mateus Supermercados", "Loja Holandeses", "Av. dos Holandeses, 9 — São Luís/MA", "MA", "Próximo ao estacionamento", 2)
+    add(142, TEC, "Hiper Ideal", "Unidade Pituba", "Av. Tancredo Neves, 1189 — Salvador/BA", "BA", "Hall de entrada", 40, validado=(GES, 36))
+    add(143, TEC, "Mateus Supermercados", "Loja Holandeses", "Av. dos Holandeses, 9 — São Luís/MA", "MA", "Próximo ao estacionamento", 2)
     db.commit()
 
 
@@ -130,12 +147,12 @@ def seed_maquinas(db, storage):
         if instalada:
             db.execute("UPDATE maquinas SET instalada_roi=?, instalada_em=? WHERE serie=?", (f"ROI-{y}-{instalada[0]:04d}", int(now - instalada[1] * H), serie))
 
-    maq(147, "SP", [("car", 30, {})], designado=("tec1", "pat", 26))
-    maq(152, "RJ", [("tec1", 28, {"na_promo": True})])
-    maq(160, "PE", [("joa", 22, {})], designado=("joa", "her", 20))
-    maq(163, "BA", [("raf", 18, {"na_promo": True})])
-    maq(170, "MG", [("mar", 40, {})], designado=("mar", "rod", 36))
-    maq(171, "SP", [("car", 10, {"nok": {"adesiv": "Bolha na lateral direita; aguardando readesivação."}})])
-    maq(172, "MA", [("raf", 50, {"nok": {"modem": "Sem sinal da operadora; chip será trocado."}}), ("raf", 24, {})])
-    maq(140, "RJ", [("tec1", 60, {})], designado=("tec1", "pat", 50), instalada=(140, 20))
+    maq(147, "SP", [(TEC, 30, {})], designado=(TEC, GES, 26))
+    maq(152, "RJ", [(TEC, 28, {"na_promo": True})])
+    maq(160, "PE", [(TEC, 22, {})], designado=(TEC, GES, 20))
+    maq(163, "BA", [(TEC, 18, {"na_promo": True})])
+    maq(170, "MG", [(TEC, 40, {})], designado=(TEC, GES, 36))
+    maq(171, "SP", [(TEC, 10, {"nok": {"adesiv": "Bolha na lateral direita; aguardando readesivação."}})])
+    maq(172, "MA", [(TEC, 50, {"nok": {"modem": "Sem sinal da operadora; chip será trocado."}}), (TEC, 24, {})])
+    maq(140, "RJ", [(TEC, 60, {})], designado=(TEC, GES, 50), instalada=(140, 20))
     db.commit()

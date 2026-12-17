@@ -153,20 +153,20 @@ def login_options():
     if not DEMO:
         return jsonify(demo=False, users=[])
     rows = get_db().execute("SELECT id,nome,perfil FROM usuarios WHERE ativo=1 ORDER BY rowid").fetchall()
-    return jsonify(demo=True, senha=seed.DEMO_PASSWORD, users=[dict(r) for r in rows])
+    return jsonify(demo=True, users=[dict(r) for r in rows])
 
 
 @app.post("/api/login")
 def login():
     d = request.get_json(silent=True) or {}
-    uid, senha = str(d.get("id", "")).strip(), str(d.get("senha", ""))
+    uid, senha = str(d.get("id", "")).strip().lower(), str(d.get("senha", ""))   # login = e-mail, sem diferenciar maiúsculas
     key = (request.remote_addr, uid)
     if throttled(key):
         return jsonify(error="Muitas tentativas. Aguarde alguns minutos."), 429
     u = get_db().execute("SELECT * FROM usuarios WHERE id=? AND ativo=1", (uid,)).fetchone()
     if not u or not check_password_hash(u["senha_hash"], senha):
         _fails.setdefault(key, []).append(time.time())
-        return jsonify(error="Usuário ou senha inválidos"), 401
+        return jsonify(error="E-mail ou senha inválidos"), 401
     session.clear()
     session.permanent = True
     session["uid"] = u["id"]
@@ -449,8 +449,8 @@ def cli():
     ap = argparse.ArgumentParser(description="Servidor do Projeto Fênix")
     ap.add_argument("--host", default=os.environ.get("FENIX_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("FENIX_PORT", "5000")))
-    ap.add_argument("--create-user", nargs=3, metavar=("ID", "NOME", "PERFIL"), help="cria usuário e pede a senha")
-    ap.add_argument("--passwd", metavar="ID", help="redefine a senha de um usuário")
+    ap.add_argument("--create-user", nargs=3, metavar=("EMAIL", "NOME", "PERFIL"), help="cria usuário (login = e-mail) e pede a senha")
+    ap.add_argument("--passwd", metavar="EMAIL", help="redefine a senha de um usuário")
     ap.add_argument("--ufs", metavar="UF,UF", default="", help="com --create-user: estados de atuação do técnico (ex.: SP,RJ)")
     a = ap.parse_args()
     if a.create_user or a.passwd:
@@ -461,6 +461,9 @@ def cli():
                 raise SystemExit("Use ao menos 8 caracteres.")
             if a.create_user:
                 uid, nome, perfil = a.create_user
+                uid = uid.strip().lower()
+                if "@" not in uid:
+                    raise SystemExit("Use o e-mail como login.")
                 if perfil not in rules.PERFIS:
                     raise SystemExit(f"Perfil inválido. Use: {', '.join(rules.PERFIS)}")
                 ufs = [x.strip().upper() for x in a.ufs.split(",") if x.strip()]
@@ -469,7 +472,7 @@ def cli():
                 db.execute("INSERT INTO usuarios(id,nome,perfil,senha_hash,ufs) VALUES(?,?,?,?,?)",
                            (uid, nome, perfil, generate_password_hash(pw), ",".join(ufs)))
             else:
-                db.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (generate_password_hash(pw), a.passwd))
+                db.execute("UPDATE usuarios SET senha_hash=? WHERE id=?", (generate_password_hash(pw), a.passwd.strip().lower()))
             db.commit()
         print("OK")
         return

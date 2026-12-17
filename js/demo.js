@@ -2,14 +2,15 @@
 // sem backend (GitHub Pages ou ?demo). Regras portadas de backend/rules.py, services.py e seed.py.
 // Dados e fotos ficam no IndexedDB deste navegador; POST /api/demo/reset volta aos laudos de exemplo.
 
-const DEMO_PASSWORD = 'fenix123';
+// Login = e-mail. A senha não fica no código: só o SHA-256 de 'fenix-demo|' + senha, o mesmo para os cinco usuários.
+const DEMO_PASSWORD_SHA256 = '8908fcdf45c5e075f19e0e0446f905bb381c394a35757337c6a9590ce3a62be0';
+const TEC = 'tecnico1@ambipardemo.com', GES = 'gestao1@ambipardemo.com', PRJ = 'projetos1@ambipardemo.com',
+  CON = 'consulta1@ambipardemo.com', ADM = 'adm1@ambipardemo.com';
 const USERS = [
-  ['tec1', 'André', 'tecnico', 'SP,RJ'], ['pat', 'Patrícia', 'gestao'], ['her', 'Herval', 'gestao'], ['rod', 'Rodrigo', 'gestao'],
-  ['tha', 'Thais', 'projetos'], ['ana', 'Ana', 'projetos'], ['and', 'Anderson', 'adm'], ['cur', 'Cury', 'adm'],
-  ['duf', 'Duarte', 'adm'], ['bia', 'Bianca', 'consulta'], ['car', 'Carlos (Téc.)', 'tecnico', 'SP,MG'], ['mar', 'Marcos (Téc.)', 'tecnico', 'MG'],
-  ['joa', 'Joana (Téc.)', 'tecnico', 'PE,BA'], ['raf', 'Rafael (Téc.)', 'tecnico', 'BA,MA'],
+  [TEC, 'Técnico 1', 'tecnico', 'SP,RJ,MG,PE,BA,MA'], [GES, 'Gestão 1', 'gestao'], [PRJ, 'Projetos 1', 'projetos'],
+  [CON, 'Consulta 1', 'consulta'], [ADM, 'ADM 1', 'adm'],
 ].map(([id, nome, perfil, ufs = '']) => ({ id, nome, perfil, ufs: ufs ? ufs.split(',') : [], ativo: 1 }));
-const SEED_VERSION = 4;   // mudou o formato do seed: navegadores com dados antigos recomeçam do zero
+const SEED_VERSION = 5;   // mudou o formato do seed: navegadores com dados antigos recomeçam do zero
 const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
   'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 
@@ -57,6 +58,27 @@ function validatePrep(d, slots) {
 }
 const prepConforme = itens => PREP.every(k => itens[k].ok === true || (PREP_OPCIONAL.includes(k) && itens[k].ok === null));
 const prepCorrigidos = (antes, agora) => PREP.filter(k => antes?.[k]?.ok === false && agora[k].ok !== false);
+
+async function sha256(text) {
+  const data = new TextEncoder().encode(text);
+  if (crypto.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const K = [], H = [], prime = n => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; };
+  for (let n = 2, i = 0; i < 64; n++) if (prime(n)) { if (i < 8) H.push(Math.pow(n, 1 / 2) * 2 ** 32 | 0); K.push(Math.pow(n, 1 / 3) * 2 ** 32 | 0); i++; }
+  const l = data.length, m = new Uint8Array(((l + 9 + 63) >> 6) << 6); m.set(data); m[l] = 0x80;
+  const v = new DataView(m.buffer); v.setUint32(m.length - 4, l * 8);
+  const r = (x, k) => (x >>> k) | (x << (32 - k)), w = new Array(64);
+  for (let o = 0; o < m.length; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = v.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) w[i] = (w[i - 16] + (r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3)) + w[i - 7] + (r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10))) | 0;
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      [h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0];
+    }
+    [a, b, c, d, e, f, g, h].forEach((x, i) => { H[i] = (H[i] + x) | 0; });
+  }
+  return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
 
 class ApiError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 class Reply { constructor(body, status) { this.body = body; this.status = status; } }   // resposta com status ≠ 200
@@ -191,21 +213,21 @@ async function seed() {
       sig: null, fotos, lei, ...(grupo ? { grupo: grupo[0], maquina: { i: grupo[1], n: grupo[2] } } : {}),
     });
   };
-  add(131, 'mar', 'Drogaria Central', 'Matriz', 'Av. Afonso Pena, 1500 — Belo Horizonte/MG', 'MG', 'Entrada principal', 52, { validado: ['her', 48] });
-  add(135, 'car', 'Supermercado Bom Preço', 'Loja 12 · Hall', 'Rua das Acácias, 250 — Osasco/SP', 'SP', 'Ao lado da saída', 30, { validado: ['pat', 26] });
-  add(138, 'car', 'IMMU', 'Sede · Recepção', 'Av. Paulista, 1000 — Bela Vista, São Paulo/SP', 'SP', 'Próximo aos caixas', 3);
-  add(139, 'car', 'IMMU', 'Terminal 1', 'Terminal Rodoviário Tietê, Plataforma 3 — São Paulo/SP', 'SP', 'Entrada principal', 6, {
+  add(131, TEC, 'Drogaria Central', 'Matriz', 'Av. Afonso Pena, 1500 — Belo Horizonte/MG', 'MG', 'Entrada principal', 52, { validado: [GES, 48] });
+  add(135, TEC, 'Supermercado Bom Preço', 'Loja 12 · Hall', 'Rua das Acácias, 250 — Osasco/SP', 'SP', 'Ao lado da saída', 30, { validado: [GES, 26] });
+  add(138, TEC, 'IMMU', 'Sede · Recepção', 'Av. Paulista, 1000 — Bela Vista, São Paulo/SP', 'SP', 'Próximo aos caixas', 3);
+  add(139, TEC, 'IMMU', 'Terminal 1', 'Terminal Rodoviário Tietê, Plataforma 3 — São Paulo/SP', 'SP', 'Entrada principal', 6, {
     over: { estrut: { ok: false, obs: 'Amassado na lateral direita, próximo à base.' }, adesiv: { ok: false, obs: 'Descolamento parcial da adesivação (frete).' } },
     avaria: true, obs: 'Necessária readesivação parcial.' });
   // visita com 2 máquinas no mesmo cliente: um ROI/LEI por máquina, ligados pelo grupo
-  add(140, 'tec1', 'Shopping Barra Sul', 'Piso L1 · Praça de alimentação', 'Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ', 'RJ',
-    'Ao lado dos sanitários', 20, { validado: ['pat', 12], grupo: ['seed-visita-1', 1, 2] });
-  add(144, 'tec1', 'Shopping Barra Sul', 'Estacionamento G1', 'Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ', 'RJ',
+  add(140, TEC, 'Shopping Barra Sul', 'Piso L1 · Praça de alimentação', 'Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ', 'RJ',
+    'Ao lado dos sanitários', 20, { validado: [GES, 12], grupo: ['seed-visita-1', 1, 2] });
+  add(144, TEC, 'Shopping Barra Sul', 'Estacionamento G1', 'Av. das Américas, 4666 — Barra da Tijuca, Rio de Janeiro/RJ', 'RJ',
     'Junto aos elevadores', 20, { grupo: ['seed-visita-1', 2, 2] });
-  add(141, 'joa', 'Atacadão Recife', 'Loja Imbiribeira', 'Av. Mascarenhas de Morais, 5000 — Recife/PE', 'PE', 'Saída dos caixas', 9, {
+  add(141, TEC, 'Atacadão Recife', 'Loja Imbiribeira', 'Av. Mascarenhas de Morais, 5000 — Recife/PE', 'PE', 'Saída dos caixas', 9, {
     over: { conect: { ok: false, obs: 'Sinal 4G fraco no ponto; instalada antena externa provisória.' } } });
-  add(142, 'raf', 'Hiper Ideal', 'Unidade Pituba', 'Av. Tancredo Neves, 1189 — Salvador/BA', 'BA', 'Hall de entrada', 40, { validado: ['rod', 36] });
-  add(143, 'raf', 'Mateus Supermercados', 'Loja Holandeses', 'Av. dos Holandeses, 9 — São Luís/MA', 'MA', 'Próximo ao estacionamento', 2);
+  add(142, TEC, 'Hiper Ideal', 'Unidade Pituba', 'Av. Tancredo Neves, 1189 — Salvador/BA', 'BA', 'Hall de entrada', 40, { validado: [GES, 36] });
+  add(143, TEC, 'Mateus Supermercados', 'Loja Holandeses', 'Av. dos Holandeses, 9 — São Luís/MA', 'MA', 'Próximo ao estacionamento', 2);
   return { v: SEED_VERSION, users: USERS, inst, maqs: await seedMaquinas(y, now, H, nome), prepSeq: 100 };
 }
 /** Máquinas preparadas na base (backend/seed.py: seed_maquinas). */
@@ -235,14 +257,14 @@ async function seedMaquinas(y, now, H, nome) {
       criadoEm: last.em, atualizadoEm: last.em, instaladaRoi: instalada ? `ROI-${y}-${String(instalada[0]).padStart(4, '0')}` : null,
       instaladaEm: instalada ? Math.round(now - instalada[1] * H) : null, preps: list });
   };
-  maq(147, 'SP', [['car', 30]], { designado: ['tec1', 'pat', 26] });
-  maq(152, 'RJ', [['tec1', 28, { naPromo: true }]]);
-  maq(160, 'PE', [['joa', 22]], { designado: ['joa', 'her', 20] });
-  maq(163, 'BA', [['raf', 18, { naPromo: true }]]);
-  maq(170, 'MG', [['mar', 40]], { designado: ['mar', 'rod', 36] });
-  maq(171, 'SP', [['car', 10, { nok: { adesiv: 'Bolha na lateral direita; aguardando readesivação.' } }]]);
-  maq(172, 'MA', [['raf', 50, { nok: { modem: 'Sem sinal da operadora; chip será trocado.' } }], ['raf', 24]]);
-  maq(140, 'RJ', [['tec1', 60]], { designado: ['tec1', 'pat', 50], instalada: [140, 20] });
+  maq(147, 'SP', [[TEC, 30]], { designado: [TEC, GES, 26] });
+  maq(152, 'RJ', [[TEC, 28, { naPromo: true }]]);
+  maq(160, 'PE', [[TEC, 22]], { designado: [TEC, GES, 20] });
+  maq(163, 'BA', [[TEC, 18, { naPromo: true }]]);
+  maq(170, 'MG', [[TEC, 40]], { designado: [TEC, GES, 36] });
+  maq(171, 'SP', [[TEC, 10, { nok: { adesiv: 'Bolha na lateral direita; aguardando readesivação.' } }]]);
+  maq(172, 'MA', [[TEC, 50, { nok: { modem: 'Sem sinal da operadora; chip será trocado.' } }], [TEC, 24]]);
+  maq(140, 'RJ', [[TEC, 60]], { designado: [TEC, GES, 50], instalada: [140, 20] });
   return maqs.sort((a, b) => b.atualizadoEm - a.atualizadoEm);
 }
 
@@ -416,10 +438,10 @@ async function route(method, path, body) {
   const seg = path.replace(/^\/api\//, '').split('/').map(decodeURIComponent);
   const M = `${method} ${seg[0]}`;
   if (M === 'GET health') return { ok: true, ts: Date.now(), demo: true, drive: false };
-  if (M === 'GET login-options') return { demo: true, local: true, senha: DEMO_PASSWORD, users: (await state()).users.filter(u => u.ativo).map(pub) };
+  if (M === 'GET login-options') return { demo: true, local: true, users: (await state()).users.filter(u => u.ativo).map(pub) };
   if (M === 'POST login') {
-    const d = body || {}, id = String(d.id ?? '').trim(), u = (await state()).users.find(x => x.id === id && x.ativo);
-    if (!u || String(d.senha ?? '') !== DEMO_PASSWORD) throw new ApiError('Usuário ou senha inválidos', 401);
+    const d = body || {}, id = String(d.id ?? '').trim().toLowerCase(), u = (await state()).users.find(x => x.id === id && x.ativo);
+    if (!u || await sha256('fenix-demo|' + String(d.senha ?? '')) !== DEMO_PASSWORD_SHA256) throw new ApiError('E-mail ou senha inválidos', 401);
     sess.set(u.id);
     return pub(u);
   }

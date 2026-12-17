@@ -2,6 +2,8 @@
 
 Fluxo **preparação na base → máquina disponível → designação → ROI → LEI → Check-in Fotográfico**: front mobile-first offline-first + backend Flask.
 
+Documentação técnica completa (arquitetura, banco de dados, API, regras de negócio, segurança e implantação): [docs/DOCUMENTACAO_TECNICA.md](docs/DOCUMENTACAO_TECNICA.md).
+
 ## Processo
 1. **Preparação na base (técnico):** checklist com 6 itens, cada um conforme / não conforme e com foto (hardware, software, módulos de segurança, modem, tela/botão promocional — opcional — e adesivação), mais 3 fotos da máquina adesivada e ligada. Sem não conformidades, a máquina fica **disponível para instalação**; com alguma, fica **não conforme** até um novo checklist. O histórico guarda todas as tentativas e o que foi corrigido.
 2. **Designação (Gestão):** visão nacional das máquinas; a Gestão designa o técnico responsável (só técnicos que atuam no estado da base), troca ou retira.
@@ -26,31 +28,21 @@ Essa versão roda inteira no navegador, sem servidor. As rotas `/api/*` são ate
 
 ## Login
 
-Entre com usuário e senha, ou abra o campo discreto **Acesso de demonstração** abaixo do botão Entrar. Ele mostra um botão por perfil, sem nomes de pessoas, e entra com um clique.
+Entre com **e-mail e senha**. Há cinco usuários de demonstração, um por perfil, sem nomes de pessoas. Os e-mails e a senha são repassados à parte e não ficam neste repositório: o código guarda só o hash da senha.
 
-| Perfil | Entra como | O que acessa |
-|---|---|---|
-| Operacional | `tec1` | Preenche o ROI em campo e baixa o PDF do ROI que gerou. |
-| Gestão | `pat` | Vê todos os ROIs e LEIs, edita o LEI pré-preenchido e o valida/assina. Depois da validação, nada mais pode ser editado. |
-| Projetos | `tha` | Vê todos os ROIs e LEIs com o status (sem editar), baixa o LEI validado, o Check-in Fotográfico e as fotos originais, e exporta relatórios. |
-| ADM | `and` | Vê todos os ROIs completos, com fotos e dados do equipamento. |
-| Consulta | `bia` | Vê só cliente, localidade, máquina e datas (sem detalhes técnicos) e baixa as fotos originais. |
+O campo discreto **Acesso de demonstração**, abaixo do botão Entrar, mostra um botão por perfil. Ele preenche o e-mail daquele perfil, e a senha é sempre digitada.
 
-Os outros usuários de exemplo continuam existindo e entram pelo formulário. Senha de todos: **`fenix123`**.
-
-| Técnico | Usuário | Estados (UF) |
-|---|---|---|
-| André | `tec1` | SP, RJ |
-| Carlos | `car` | SP, MG |
-| Marcos | `mar` | MG |
-| Joana | `joa` | PE, BA |
-| Rafael | `raf` | BA, MA |
-
-Gestão: `pat`, `her`, `rod`. Projetos: `tha`, `ana`. ADM: `and`, `cur`, `duf`. Consulta: `bia`.
+| Perfil | O que acessa |
+|---|---|
+| Operacional | Prepara as máquinas na base, preenche o ROI em campo e baixa o PDF do ROI que gerou. Atua em SP, RJ, MG, PE, BA e MA. |
+| Gestão | Vê todos os ROIs e LEIs, edita o LEI pré-preenchido e o valida/assina. Depois da validação, nada mais pode ser editado. Designa técnicos. |
+| Projetos | Vê todos os ROIs e LEIs com o status (sem editar), baixa o LEI validado, o Check-in Fotográfico e as fotos originais, e exporta relatórios. |
+| ADM | Vê todos os ROIs completos, com fotos e dados do equipamento. |
+| Consulta | Vê só cliente, localidade, máquina e datas (sem detalhes técnicos) e baixa as fotos originais. |
 
 Números de série de teste do CMS (preenchem PIN, modem e chip): `RM-2026-0147`, `RM-2026-0152`, `RM-2026-0160`, `RM-2026-0163`.
 
-O campo só aparece em modo demonstração: no GitHub Pages e no servidor com `FENIX_DEMO=1` (o `.bat` liga). Em produção (sem `FENIX_DEMO`) a tela mostra só usuário e senha. Para retirar o campo de vez, apague o bloco `opts.demo` da função `login()` em `js/app.js`. No GitHub Pages, o link **Restaurar dados de exemplo** dentro do campo apaga o que foi testado naquele navegador e volta aos laudos iniciais.
+O campo só aparece em modo demonstração: no GitHub Pages e no servidor com `FENIX_DEMO=1` (o `.bat` liga). Em produção (sem `FENIX_DEMO`) a tela mostra só e-mail e senha. Para retirar o campo de vez, apague o bloco `opts.demo` da função `login()` em `js/app.js`. No GitHub Pages, o link **Restaurar dados de exemplo** dentro do campo apaga o que foi testado naquele navegador e volta aos laudos iniciais.
 
 **Roteiro sugerido de apresentação**
 1. **Operacional**: inicie um ROI, saia e inicie outro: os dois ficam em **Rascunhos**. Em um deles:
@@ -62,7 +54,7 @@ O campo só aparece em modo demonstração: no GitHub Pages e no servidor com `F
 3. **Gestão**: os ROIs de uma mesma visita aparecem separados, com "máquina 1 de 2" (exemplo: Shopping Barra Sul). Na Visão geral, clique nos cards (Aguardando, Com não conformidades…) para filtrar a tabela; **Limpar filtro** volta. Em Laudos, busque e filtre por técnico, estado e período e use **Exportar relatório** (Excel de ROI ou LEI). Abra um laudo, veja as fotos em **tela cheia** ao lado dos dados do ROI, altere checklist/observação e **Validar e assinar**.
 4. **Projetos**: acompanhe todos os laudos (somente leitura), baixe o LEI e monte o Check-in Fotográfico. Em **Fotos**, escolha as fotos de uma instalação e baixe o .zip, ou baixe todas as fotos da lista filtrada.
 5. **ADM**: usuários (com os estados dos técnicos) e matriz de permissões. **Consulta**: instalações sem detalhes técnicos e download das fotos.
-6. **Máquinas** — **Operacional** (André, SP e RJ): a `RM-…-0147` está em *Pendências de instalação*; **Iniciar instalação** abre o ROI já preenchido. A `RM-…-0171` está não conforme: **Refazer checklist** mostra o problema anterior e, ao concluir, registra a correção. **Checklist de preparação (base)** cadastra uma máquina nova. **Gestão**: em **Máquinas**, os cards e os estados filtram; **Designar** lista só os técnicos do estado; **Abrir** mostra o histórico de checklists com fotos; **Exportar relatório** gera o Excel. **Projetos** vê tudo e exporta, sem designar.
+6. **Máquinas** — **Operacional**: a `RM-…-0147` está em *Pendências de instalação*; **Iniciar instalação** abre o ROI já preenchido. A `RM-…-0171` está não conforme: **Refazer checklist** mostra o problema anterior e, ao concluir, registra a correção. **Checklist de preparação (base)** cadastra uma máquina nova. **Gestão**: em **Máquinas**, os cards e os estados filtram; **Designar** lista só os técnicos do estado; **Abrir** mostra o histórico de checklists com fotos; **Exportar relatório** gera o Excel. **Projetos** vê tudo e exporta, sem designar.
 
 ## Estrutura
 ```
@@ -106,14 +98,15 @@ No repositório: **Settings → Pages → Build and deployment → Source: Deplo
 
 O que vale para a versão do GitHub Pages:
 - O login é simulado: as senhas não protegem nada.
-- Não há servidor. Cada navegador tem os seus próprios dados (o que a Patrícia valida num computador não aparece em outro).
+- Não há servidor. Cada navegador tem os seus próprios dados (o que a Gestão valida num computador não aparece em outro).
 - O Google Drive não é usado; as fotos ficam no navegador.
 
 ## Produção no PythonAnywhere
 1. Suba a pasta, crie o virtualenv e `pip install -r backend/requirements.txt` (+ `requirements-drive.txt` para o Drive).
 2. WSGI: `sys.path.insert(0, '/home/USUARIO/fenix/backend'); from app import app as application`
 3. Variáveis: **sem** `FENIX_DEMO`, `FENIX_SECRET=<aleatório longo>`, `FENIX_HTTPS=1`, `FENIX_DATA=/home/USUARIO/fenix_data`.
-4. Crie os usuários: `python backend/app.py --create-user pat "Patrícia" gestao` (pede a senha). Técnicos com os estados de atuação: `--create-user and2 "André" tecnico --ufs SP,RJ` (sem `--ufs`, o técnico pode escolher qualquer estado). Redefinir senha: `--passwd pat`.
+4. Crie os usuários com o e-mail como login: `python backend/app.py --create-user gestao@empresa.com "Gestão SP" gestao` (pede a senha). Técnicos com os estados de atuação: `--create-user tecnico@empresa.com "Técnico SP" tecnico --ufs SP,RJ` (sem `--ufs`, o técnico pode escolher qualquer estado). Redefinir senha: `--passwd gestao@empresa.com`.
+   Os usuários de demonstração (só com `FENIX_DEMO`) não existem em produção.
    Bancos criados por versões anteriores recebem as colunas novas (estado do ROI e estados do técnico) automaticamente ao iniciar.
 5. HTTPS é obrigatório em produção (GPS, câmera e PWA exigem contexto seguro; PythonAnywhere já fornece).
 6. Limite de upload: `MAX_CONTENT_LENGTH` = 150 MB (7 originais + assinatura). Confirme o limite do plano.
